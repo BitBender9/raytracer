@@ -1,0 +1,4 @@
+.DS_Store
+raytracer
+*.o
+tests/outputs/*.png
