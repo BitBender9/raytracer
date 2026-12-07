@@ -19,6 +19,8 @@ namespace
 constexpr double kEpsilon = 1e-5;
 constexpr double kPi = 3.14159265358979323846;
 
+// Random numbers only used by the anti-aliasing, depth of field, and
+// roughness electives. Core renderer is fully deterministic.
 thread_local std::mt19937 gRng{std::random_device{}()};
 
 double RandomDouble()
@@ -110,6 +112,7 @@ Vec3 At(const Ray& ray, double t)
   return Add(ray.origin, Multiply(ray.direction, t));
 }
 
+// Mirror direction from the GLSL spec: I - 2(N.I)N
 Vec3 Reflect(const Vec3& incident, const Vec3& normal)
 {
   return Subtract(incident, Multiply(normal, 2.0 * Dot(normal, incident)));
@@ -175,6 +178,8 @@ std::optional<double> IntersectSphere(const Ray& ray, const Sphere& sphere,
   return std::nullopt;
 }
 
+// Solves Ax + By + Cz + D = 0 for the point o + t*d.
+// Rays parallel to plane never hit it.
 std::optional<double> IntersectPlane(const Ray& ray, const Plane& plane,
                                      double tMin, double tMax)
 {
@@ -191,6 +196,9 @@ std::optional<double> IntersectPlane(const Ray& ray, const Plane& plane,
   return std::nullopt;
 }
 
+// Moller-Trumbore method for triangle intersections: u and v are the
+// barycentric coordinates, and the ray hits only if both are inside the
+// triangle (u >= 0, v >= 0, u + v <= 1).
 std::optional<double> IntersectTriangle(const Ray& ray, const Triangle& tri,
                                         double tMin, double tMax)
 {
@@ -223,6 +231,9 @@ std::optional<double> IntersectTriangle(const Ray& ray, const Triangle& tri,
   return std::nullopt;
 }
 
+// Turns tri index into a position in the vertex list
+// Positive indices start at 1, and negative ones count back from the end,
+// -1 is the most recent xyz.
 std::size_t ResolveVertexIndex(int index, std::size_t count)
 {
   if (index > 0)
@@ -294,17 +305,24 @@ void Raytracer::SetRoughness(double sigma)
   currentRoughness_ = sigma;
 }
 
+// Whenever forward or up changes, redo right and up so they
+// stay perpendicular to forward and to each other:
+// right = normalize(forward x up)
+// up = normalize(right x forward)
+// the order of forward and up in the file matters
 void Raytracer::RecomputeCameraBasis()
 {
   right_ = Normalize(Cross(forward_, upTarget_));
   up_ = Normalize(Cross(right_, forward_));
 }
 
+// where primary rays start
 void Raytracer::SetEye(double x, double y, double z)
 {
   eye_ = {x, y, z};
 }
 
+// forward is not normalized, so a longer vector zooms in
 void Raytracer::SetForward(double x, double y, double z)
 {
   forward_ = {x, y, z};
@@ -317,17 +335,21 @@ void Raytracer::SetUp(double x, double y, double z)
   RecomputeCameraBasis();
 }
 
+// switches on the 1 - e^(-v * light) tone mapping
 void Raytracer::SetExpose(double value)
 {
   exposeEnabled_ = true;
   exposeValue_ = value;
 }
 
+// how many times a reflected ray bounces (default is 4)
 void Raytracer::SetBounces(int depth)
 {
   bounces_ = depth;
 }
 
+// rays per pixel... never go below 1 so the average below
+// can't divide by zero.
 void Raytracer::SetAa(unsigned samples)
 {
   aaSamples_ = std::max(1u, samples);
@@ -340,11 +362,13 @@ void Raytracer::SetDof(double focus, double lens)
   dofLens_ = lens;
 }
 
+// fisheye projection
 void Raytracer::SetFisheye()
 {
   fisheye_ = true;
 }
 
+// panorama projection
 void Raytracer::SetPanorama()
 {
   panorama_ = true;
@@ -365,6 +389,7 @@ void Raytracer::AddSun(double x, double y, double z)
   suns_.push_back(Sun{{x, y, z}, currentColor_});
 }
 
+// takes whatever color is current for bulb
 void Raytracer::AddBulb(double x, double y, double z)
 {
   bulbs_.push_back(Bulb{{x, y, z}, currentColor_});
@@ -380,6 +405,7 @@ void Raytracer::AddVertex(double x, double y, double z)
   vertices_.push_back(Vec3{x, y, z});
 }
 
+// look up the three vertices and grab the current material
 void Raytracer::AddTriangle(int i1, int i2, int i3)
 {
   const std::size_t a = ResolveVertexIndex(i1, vertices_.size());
@@ -438,6 +464,9 @@ std::optional<Ray> Raytracer::PrimaryRay(double x, double y) const
   return Ray{eye_, direction};
 }
 
+// Find spot the original ray passes through at focus distance, move origin to
+// random point on the lens disk, and aim the new ray back at that same spot. 
+// Things at focus distance stay sharp, and everything else gets blurry.
 Ray Raytracer::ApplyDof(const Ray& ray) const
 {
   if (!dofEnabled_ || dofLens_ <= 0.0)
@@ -584,6 +613,9 @@ Color Raytracer::Trace(const Ray& ray, int depth) const
   }
 
   const Material& material = MaterialAt(*hit);
+  // wobble the normal a little with gaussian noise before
+  // lighting or reflecting. Flip it again if the wobble pushed it to face away
+  // from the ray.
   if (material.roughness > 0.0)
   {
     normal = Normalize(Add(
@@ -597,6 +629,9 @@ Color Raytracer::Trace(const Ray& ray, int depth) const
   }
 
   const Color diffuse = ShadeLights(point, normal, material);
+  // if surface is shiny in any channel and we haven't
+  // used up our bounces, so shoot a mirror ray and trace it. 
+  // A reflection that hits nothing comes back black.
   Color reflected{0.0, 0.0, 0.0};
   const bool shiny = material.shininess[0] != 0.0 ||
                      material.shininess[1] != 0.0 ||
@@ -646,6 +681,8 @@ void Raytracer::Render()
     {
       Color rgbSum{0.0, 0.0, 0.0};
       double alphaSum = 0.0;
+      // shoot several rays per pixel, each at a random
+      // spot inside the pixel, and average them.
       for (unsigned sample = 0; sample < aaSamples_; ++sample)
       {
         const double sampleX =
@@ -655,6 +692,7 @@ void Raytracer::Render()
             static_cast<double>(y) +
             (aaSamples_ > 1 ? RandomDouble() : 0.0);
         const std::optional<Ray> primary = PrimaryRay(sampleX, sampleY);
+        // No ray for this sample since outside the fisheye circle
         if (!primary.has_value())
         {
           continue;
@@ -829,6 +867,7 @@ Raytracer RenderFile(const std::string& inputFilename)
       }
       else if (command == "bounces")
       {
+        // Reflect elective
         int depth = 0;
         if (!(tokens >> depth))
         {
