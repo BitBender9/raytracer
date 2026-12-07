@@ -8,7 +8,7 @@ LIBPNG_INCLUDE := $(if $(LIBPNG_PREFIX),-I$(LIBPNG_PREFIX)/include)
 LIBPNG_LIBRARY := $(if $(LIBPNG_PREFIX),-L$(LIBPNG_PREFIX)/lib)
 SDK_CXX_INCLUDE := $(shell sdk=$$(xcrun --show-sdk-path 2>/dev/null); if [ -f "$$sdk/usr/include/c++/v1/array" ]; then echo "-isystem $$sdk/usr/include/c++/v1"; fi)
 
-.PHONY: build run test clean
+.PHONY: build run test test-electives clean
 
 build: raytracer
 
@@ -23,12 +23,35 @@ run: raytracer
 
 test: raytracer
 	mkdir -p tests/outputs
-	cd tests/outputs && ../../raytracer ../inputs/ray-sphere.txt
-	cd tests/outputs && ../../raytracer ../inputs/ray-sun.txt
-	cd tests/outputs && ../../raytracer ../inputs/ray-color.txt
-	cd tests/outputs && ../../raytracer ../inputs/ray-overlap.txt
-	cd tests/outputs && ../../raytracer ../inputs/ray-behind.txt
-	cd tests/outputs && ../../raytracer ../inputs/ray-shadow-basic.txt
+	cd tests/outputs && ../../raytracer ../inputs/core/ray-sphere.txt
+	cd tests/outputs && ../../raytracer ../inputs/core/ray-sun.txt
+	cd tests/outputs && ../../raytracer ../inputs/core/ray-color.txt
+	cd tests/outputs && ../../raytracer ../inputs/core/ray-overlap.txt
+	cd tests/outputs && ../../raytracer ../inputs/core/ray-behind.txt
+	cd tests/outputs && ../../raytracer ../inputs/core/ray-shadow-basic.txt
+
+test-electives: raytracer
+	mkdir -p tests/outputs
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-expose1.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-expose2.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-suns.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-shadow-suns.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-view.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-fisheye.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-panorama.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-plane.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-shadow-plane.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-tri.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-shadow-triangle.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-aa.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-dof.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-bulb.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-shadow-bulb.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-neglight.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-shine1.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-shine3.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-bounces.txt
+	cd tests/outputs && ../../raytracer ../inputs/electives/ray-rough.txt
 
 clean:
 	rm -f raytracer uselibpng.o tests/outputs/*.png
